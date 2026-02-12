@@ -30,6 +30,8 @@ nvmx config set default v20.10.0
 nvmx config get default
 ```
 
+Use a full numeric Node.js version (`x.y.z`), with or without a leading `v`.
+
 ## Cache Settings
 
 Control how long remote version lists are cached:
@@ -51,6 +53,8 @@ nvmx alias list
 nvmx alias remove prod
 ```
 
+Alias targets must already be installed.
+
 ## Version Files
 
 nvmx looks for version files in the current directory and parents:
@@ -58,7 +62,7 @@ nvmx looks for version files in the current directory and parents:
 - `.nvmxrc` - nvmx-specific
 - `.node-version` - Compatible with other version managers
 
-Just put a version number in the file:
+You can put a full numeric version in the file:
 
 ```
 v20.10.0
@@ -69,3 +73,5 @@ Or without the `v`:
 ```
 20.10.0
 ```
+
+You can also use `lts` or a configured alias name in these files.

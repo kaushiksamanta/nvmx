@@ -36,21 +36,10 @@ eval "$(nvmx completion zsh)"
 
 ## Fish
 
-Add to `~/.config/fish/config.fish`:
+`nvmx shell` currently emits POSIX shell code, so auto-switch integration is supported for Bash and Zsh only.
+In Fish, commands like `install`, `list`, and `ls-remote` work as usual, but `nvmx use` shell integration is not first-class yet.
 
-```fish
-set -gx NVMX_HOME $HOME/.nvmx
-set -gx PATH $NVMX_HOME/bin $PATH
-function nvmx
-  if test "$argv[1]" = "use"
-    command nvmx $argv | source
-  else
-    command nvmx $argv
-  end
-end
-```
-
-For completions:
+You can still load completions:
 
 ```fish
 nvmx completion fish | source
