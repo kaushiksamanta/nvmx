@@ -33,7 +33,8 @@ cat > .nvmxrc <<'EOF'
 20.10.0 # inline comment
 EOF
 nvmx() { printf 'AUTO:%s\\n' "$2"; }
-nvmx_auto`
+nvmx_auto
+rm -rf "$tmpdir"`
 
     const output = execFileSync('bash', ['-lc', command], {
       cwd: repoRoot,

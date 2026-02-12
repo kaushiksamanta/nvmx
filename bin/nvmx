@@ -37,7 +37,13 @@ nvmx_shell() {
 # nvmx shell integration
 nvmx() {
   if [ "$1" = "use" ]; then
-    eval "$(command nvmx "$@")"
+    local output
+    output=$(command nvmx "$@")
+    local rc=$?
+    if [ $rc -eq 0 ]; then
+      eval "$output"
+    fi
+    return $rc
   else
     command nvmx "$@"
   fi
