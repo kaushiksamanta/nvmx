@@ -22,6 +22,30 @@ import {
 } from './config'
 import { Path, Url, InstalledVersions, RemoteVersions, NodeRelease } from './types'
 
+const NETWORK_TIMEOUT_MS = 15000
+
+const createRequestConfig = (): {
+  timeout: number
+  proxy?: { protocol: string; host: string; port: number }
+} => {
+  const proxyUrl = getProxyUrl()
+  const config: {
+    timeout: number
+    proxy?: { protocol: string; host: string; port: number }
+  } = { timeout: NETWORK_TIMEOUT_MS }
+
+  if (proxyUrl) {
+    const proxyUrlObj = new URL(proxyUrl)
+    config.proxy = {
+      protocol: proxyUrlObj.protocol.replace(':', ''),
+      host: proxyUrlObj.hostname,
+      port: parseInt(proxyUrlObj.port, 10) || (proxyUrl.startsWith('https') ? 443 : 80),
+    }
+  }
+
+  return config
+}
+
 /**
  * Check if a specific Node.js version is installed
  */
@@ -73,18 +97,7 @@ export const getRemoteVersions = async (forceRefresh = false): Promise<RemoteVer
 
     // If no valid cache or force refresh, fetch from remote
     const mirrorUrl = getMirrorUrl()
-    const proxyUrl = getProxyUrl()
-
-    // Create request config with proxy if configured
-    const config: { proxy?: { protocol: string; host: string; port: number } } = {}
-    if (proxyUrl) {
-      const proxyUrlObj = new URL(proxyUrl)
-      config.proxy = {
-        protocol: proxyUrlObj.protocol.replace(':', ''),
-        host: proxyUrlObj.hostname,
-        port: parseInt(proxyUrlObj.port, 10) || (proxyUrl.startsWith('https') ? 443 : 80),
-      }
-    }
+    const config = createRequestConfig()
 
     console.log('Fetching available Node.js versions from remote server...')
     const response = await axios.get(`${mirrorUrl}/index.json`, config)
@@ -117,7 +130,8 @@ export const getRemoteVersions = async (forceRefresh = false): Promise<RemoteVer
 export const getLatestLTSVersion = async (): Promise<string | null> => {
   try {
     const mirrorUrl = getMirrorUrl()
-    const response = await axios.get(`${mirrorUrl}/index.json`)
+    const config = createRequestConfig()
+    const response = await axios.get(`${mirrorUrl}/index.json`, config)
 
     const ltsRelease = response.data.find(
       (release: NodeRelease) => release.lts && typeof release.lts === 'string',
@@ -154,7 +168,7 @@ export const installVersion = async (version: string): Promise<void> => {
 
   try {
     console.log(`Downloading Node.js ${normalizedVersion} for ${platform}-${arch}...`)
-    await downloadFile(downloadUrl, tarballPath)
+    await downloadFile(downloadUrl, tarballPath, createRequestConfig())
 
     const versionDir = path.join(VERSIONS_DIR, normalizedVersion)
     if (!fs.existsSync(versionDir)) {

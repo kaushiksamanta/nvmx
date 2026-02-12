@@ -1,5 +1,7 @@
 import fs from 'fs'
 import path from 'path'
+import { Type } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
 import { NVMX_HOME } from './utils'
 import { NvmxConfig, Aliases } from './types'
 
@@ -17,6 +19,73 @@ const DEFAULT_REMOTE_VERSIONS_CACHE_TTL = 30
 
 const CONFIG_PATH = path.join(NVMX_HOME, 'config.json')
 
+const ConfigValidationSchema = Type.Object({
+  mirrorUrl: Type.String(),
+  defaultVersion: Type.Optional(Type.String()),
+  proxyUrl: Type.Optional(Type.String()),
+  cache: Type.Object({
+    maxSize: Type.Number(),
+    ttl: Type.Number(),
+  }),
+  aliases: Type.Optional(Type.Record(Type.String(), Type.String())),
+  remoteVersionsCache: Type.Optional(
+    Type.Object({
+      versions: Type.Array(Type.String()),
+      timestamp: Type.Number(),
+      ttl: Type.Number(),
+    }),
+  ),
+})
+
+const isObject = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const stripUndefined = <T>(value: T): T => {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+const isValidUrl = (value: string): boolean => {
+  try {
+    new URL(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const isValidConfig = (value: unknown): value is NvmxConfig => {
+  if (!Value.Check(ConfigValidationSchema, value)) {
+    return false
+  }
+
+  const config = value as NvmxConfig
+  if (!isValidUrl(config.mirrorUrl)) {
+    return false
+  }
+
+  if (config.proxyUrl && !isValidUrl(config.proxyUrl)) {
+    return false
+  }
+
+  return true
+}
+
+const mergeConfig = (base: NvmxConfig, overrides: Partial<NvmxConfig>): NvmxConfig => {
+  return {
+    ...base,
+    ...overrides,
+    cache: {
+      ...base.cache,
+      ...(overrides.cache || {}),
+    },
+    aliases: {
+      ...(base.aliases || {}),
+      ...(overrides.aliases || {}),
+    },
+  }
+}
+
 /**
  * Load configuration from config file
  */
@@ -24,8 +93,21 @@ export const loadConfig = (): NvmxConfig => {
   try {
     if (fs.existsSync(CONFIG_PATH)) {
       const configData = fs.readFileSync(CONFIG_PATH, 'utf8')
-      const userConfig = JSON.parse(configData)
-      return { ...DEFAULT_CONFIG, ...userConfig }
+      const parsedConfig = JSON.parse(configData)
+
+      if (!isObject(parsedConfig)) {
+        console.warn('Invalid config format. Falling back to defaults.')
+        return DEFAULT_CONFIG
+      }
+
+      const mergedConfig = mergeConfig(DEFAULT_CONFIG, parsedConfig as Partial<NvmxConfig>)
+
+      if (!isValidConfig(mergedConfig)) {
+        console.warn('Config validation failed. Falling back to defaults.')
+        return DEFAULT_CONFIG
+      }
+
+      return mergedConfig
     }
   } catch (error) {
     console.error('Error loading config:', error)
@@ -40,7 +122,11 @@ export const loadConfig = (): NvmxConfig => {
 export const saveConfig = (config: Partial<NvmxConfig>): void => {
   try {
     const currentConfig = loadConfig()
-    const newConfig = { ...currentConfig, ...config }
+    const newConfig = stripUndefined(mergeConfig(currentConfig, config))
+
+    if (!isValidConfig(newConfig)) {
+      throw new Error('Refusing to write invalid configuration')
+    }
 
     if (!fs.existsSync(NVMX_HOME)) {
       fs.mkdirSync(NVMX_HOME, { recursive: true })
@@ -160,10 +246,11 @@ export const getRemoteVersionsCache = ():
  * Set the remote versions cache
  */
 export const setRemoteVersionsCache = (versions: string[]): void => {
+  const existingCache = getRemoteVersionsCache()
   const cache = {
     versions,
     timestamp: Date.now(),
-    ttl: DEFAULT_REMOTE_VERSIONS_CACHE_TTL,
+    ttl: existingCache?.ttl || DEFAULT_REMOTE_VERSIONS_CACHE_TTL,
   }
   saveConfig({ remoteVersionsCache: cache })
 }
@@ -186,9 +273,12 @@ export const isRemoteVersionsCacheValid = (): boolean => {
  * Set the remote versions cache TTL
  */
 export const setRemoteVersionsCacheTTL = (ttl: number): void => {
-  const cache = getRemoteVersionsCache()
-  if (cache) {
-    cache.ttl = ttl
-    saveConfig({ remoteVersionsCache: cache })
+  const cache = getRemoteVersionsCache() || {
+    versions: [],
+    timestamp: Date.now(),
+    ttl,
   }
+
+  cache.ttl = ttl
+  saveConfig({ remoteVersionsCache: cache })
 }

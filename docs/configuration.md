@@ -18,7 +18,7 @@ For corporate networks:
 ```bash
 nvmx config set proxy http://proxy.company.com:8080
 nvmx config get proxy
-nvmx config set proxy ""  # Remove proxy
+nvmx config set proxy none  # Remove proxy
 ```
 
 ## Default Version
@@ -35,8 +35,8 @@ nvmx config get default
 Control how long remote version lists are cached:
 
 ```bash
-nvmx cache ttl 60  # Cache for 60 minutes
-nvmx cache clear   # Clear the cache
+nvmx cache set-ttl 60      # Cache for 60 minutes
+nvmx cache clear-remote    # Clear the cache
 ```
 
 ## Aliases

@@ -54,12 +54,23 @@ export const normalizeVersion = (version: string): Version => {
   return version.startsWith('v') ? (version as Version) : (`v${version}` as Version)
 }
 
+type DownloadOptions = {
+  timeout?: number
+  proxy?: { protocol: string; host: string; port: number }
+}
+
 // Download a file
-export const downloadFile = async (url: Url, destination: Path): Promise<void> => {
+export const downloadFile = async (
+  url: Url,
+  destination: Path,
+  options: DownloadOptions = {},
+): Promise<void> => {
   const response = await axios({
     method: 'GET',
     url,
     responseType: 'stream',
+    timeout: options.timeout,
+    proxy: options.proxy,
   })
 
   const writer = fs.createWriteStream(destination)
@@ -68,7 +79,12 @@ export const downloadFile = async (url: Url, destination: Path): Promise<void> =
     response.data.pipe(writer)
 
     writer.on('finish', resolve)
-    writer.on('error', reject)
+    writer.on('error', error => {
+      if (fs.existsSync(destination)) {
+        fs.rmSync(destination, { force: true })
+      }
+      reject(error)
+    })
   })
 }
 

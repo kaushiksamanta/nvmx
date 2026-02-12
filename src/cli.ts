@@ -15,6 +15,7 @@ import {
   readVersionFile,
   normalizeVersion,
   ensureDirectories,
+  VERSIONS_DIR,
 } from './utils'
 import {
   getMirrorUrl,
@@ -132,10 +133,19 @@ program
       }
 
       // Resolve alias to actual version if it's an alias
-      const resolvedVersion = resolveVersionOrAlias(versionOrAlias)
+      let resolvedVersion = resolveVersionOrAlias(versionOrAlias)
 
-      // This command is handled by the shell script in bin/nvmx
-      // Here we just validate the version
+      if (resolvedVersion.toLowerCase() === 'lts') {
+        const ltsVersion = await getLatestLTSVersion()
+        if (!ltsVersion) {
+          console.error('Failed to resolve latest LTS version')
+          process.exit(1)
+        }
+        resolvedVersion = ltsVersion
+      }
+
+      // `nvmx use` output is evaluated by the shell integration,
+      // so this command prints shell statements after validation.
       const normalizedVersion = normalizeVersion(resolvedVersion)
       if (!isVersionInstalled(normalizedVersion)) {
         console.error(
@@ -144,7 +154,9 @@ program
         process.exit(1)
       }
 
-      console.log(`To use Node.js ${normalizedVersion}, run: eval "$(nvmx use ${versionOrAlias})"`)
+      const versionDir = `${VERSIONS_DIR}/${normalizedVersion}`
+      console.log(`export PATH="${versionDir}/bin:$PATH"`)
+      console.log(`echo "Now using Node.js ${normalizedVersion}"`)
     } catch (error) {
       console.error('Error:', error)
       process.exit(1)
@@ -311,8 +323,8 @@ configCommand
           console.log(`Mirror URL set to: ${value}`)
           break
         case 'proxy':
-          setProxyUrl(value === 'none' ? undefined : value)
-          console.log(`Proxy URL set to: ${value === 'none' ? 'Not set' : value}`)
+          setProxyUrl(value === 'none' || value === '' ? undefined : value)
+          console.log(`Proxy URL set to: ${value === 'none' || value === '' ? 'Not set' : value}`)
           break
         case 'default':
           setDefaultVersion(value)
@@ -434,7 +446,7 @@ program
   .description('Check if a new version of nvmx is available')
   .action(async () => {
     try {
-      const { hasUpdate, latestVersion } = await checkForUpdates()
+      const { hasUpdate, latestVersion } = await checkForUpdates({ force: true, quiet: false })
 
       if (hasUpdate) {
         console.log(`A new version of nvmx is available: ${latestVersion}`)
@@ -485,9 +497,12 @@ if (process.argv.length === 2) {
 // Check for updates in the background (don't await)
 // This will notify the user if a new version is available
 // but won't block the execution of the command
+const shouldNotifyUpdates = process.env.NVMX_DISABLE_UPDATE_CHECK !== '1'
+
 if (
+  shouldNotifyUpdates &&
   process.argv.length > 2 &&
-  !['update', 'check-update', 'completion'].includes(process.argv[2])
+  !['update', 'check-update', 'completion', 'use'].includes(process.argv[2])
 ) {
   notifyUpdates().catch(() => {
     // Silently fail - we don't want to interrupt normal operation

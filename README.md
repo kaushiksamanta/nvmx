@@ -13,7 +13,7 @@ Then add to your shell config (`.bashrc`, `.zshrc`, etc.):
 ```bash
 export NVMX_HOME="$HOME/.nvmx"
 export PATH="$NVMX_HOME/bin:$PATH"
-source "$NVMX_HOME/bin/nvmx"
+eval "$(nvmx shell)"
 ```
 
 Restart your terminal and you're good to go.

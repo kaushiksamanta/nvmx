@@ -1,130 +1,75 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import * as manager from '../src/manager'
-import * as config from '../src/config'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import axios from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock the manager module
-vi.mock('../src/manager', () => ({
-  isVersionInstalled: vi.fn(),
-  getInstalledVersions: vi.fn(),
-  getRemoteVersions: vi.fn(),
-  installVersion: vi.fn(),
-  useVersion: vi.fn(),
-  uninstallVersion: vi.fn(),
-}))
+vi.mock('axios')
 
-// Mock the config module
-vi.mock('../src/config', () => ({
-  getMirrorUrl: vi.fn(),
-  getProxyUrl: vi.fn(),
-  getRemoteVersionsCache: vi.fn(),
-  setRemoteVersionsCache: vi.fn(),
-  isRemoteVersionsCacheValid: vi.fn(),
-}))
+let tempHome: string
+
+beforeEach(() => {
+  tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-manager-test-'))
+  process.env.NVMX_HOME = tempHome
+  vi.resetModules()
+  vi.clearAllMocks()
+})
+
+afterEach(() => {
+  fs.rmSync(tempHome, { recursive: true, force: true })
+  delete process.env.NVMX_HOME
+})
 
 describe('manager', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+  it('detects installed versions from filesystem', async () => {
+    const manager = await import('../src/manager')
+
+    const installed = path.join(tempHome, 'versions', 'v20.10.0', 'bin')
+    fs.mkdirSync(installed, { recursive: true })
+    fs.writeFileSync(path.join(installed, 'node'), '')
+
+    expect(manager.isVersionInstalled('20.10.0')).toBe(true)
+    expect(manager.isVersionInstalled('v18.19.0')).toBe(false)
   })
 
-  describe('isVersionInstalled', () => {
-    it('should check if a version is installed', () => {
-      vi.mocked(manager.isVersionInstalled).mockReturnValue(true)
+  it('lists installed versions in descending semver order', async () => {
+    const manager = await import('../src/manager')
+    const versions = ['v18.19.0', 'v20.10.0', 'v16.20.2']
 
-      const result = manager.isVersionInstalled('v14.17.0')
-
-      expect(result).toBe(true)
-      expect(manager.isVersionInstalled).toHaveBeenCalledWith('v14.17.0')
+    versions.forEach(version => {
+      const installPath = path.join(tempHome, 'versions', version, 'bin')
+      fs.mkdirSync(installPath, { recursive: true })
+      fs.writeFileSync(path.join(installPath, 'node'), '')
     })
+
+    expect(manager.getInstalledVersions()).toEqual(['v20.10.0', 'v18.19.0', 'v16.20.2'])
   })
 
-  describe('getInstalledVersions', () => {
-    it('should get installed versions', () => {
-      vi.mocked(manager.getInstalledVersions).mockReturnValue(['v16.13.0', 'v14.17.0', 'v12.22.0'])
+  it('uses cached remote versions without network call when cache is valid', async () => {
+    const config = await import('../src/config')
+    const manager = await import('../src/manager')
 
-      const result = manager.getInstalledVersions()
+    config.setRemoteVersionsCache(['v22.2.0', 'v20.15.1'])
+    vi.mocked(axios.get).mockRejectedValue(new Error('network should not be called'))
 
-      expect(result).toEqual(['v16.13.0', 'v14.17.0', 'v12.22.0'])
-      expect(manager.getInstalledVersions).toHaveBeenCalled()
-    })
+    const versions = await manager.getRemoteVersions()
+
+    expect(versions).toEqual(['v22.2.0', 'v20.15.1'])
+    expect(axios.get).not.toHaveBeenCalled()
   })
 
-  describe('getRemoteVersions', () => {
-    it('should get remote versions', async () => {
-      vi.mocked(manager.getRemoteVersions).mockResolvedValue(['v16.13.0', 'v14.17.0', 'v12.22.0'])
+  it('selects latest LTS version from release index', async () => {
+    const manager = await import('../src/manager')
 
-      const result = await manager.getRemoteVersions()
+    vi.mocked(axios.get).mockResolvedValue({
+      data: [
+        { version: 'v22.4.0', lts: false },
+        { version: 'v20.15.1', lts: 'Iron' },
+      ],
+    } as never)
 
-      expect(result).toEqual(['v16.13.0', 'v14.17.0', 'v12.22.0'])
-      expect(manager.getRemoteVersions).toHaveBeenCalled()
-    })
+    const latestLts = await manager.getLatestLTSVersion()
 
-    it('should get remote versions with force refresh', async () => {
-      vi.mocked(manager.getRemoteVersions).mockResolvedValue(['v16.13.0', 'v14.17.0', 'v12.22.0'])
-
-      const result = await manager.getRemoteVersions(true)
-
-      expect(result).toEqual(['v16.13.0', 'v14.17.0', 'v12.22.0'])
-      expect(manager.getRemoteVersions).toHaveBeenCalledWith(true)
-    })
-
-    it('should use cache when available and valid', async () => {
-      // This test would be better in an integration test, but we'll mock it here
-      vi.mocked(config.isRemoteVersionsCacheValid).mockReturnValue(true)
-      vi.mocked(config.getRemoteVersionsCache).mockReturnValue({
-        versions: ['v16.13.0', 'v14.17.0', 'v12.22.0'],
-        timestamp: Date.now(),
-        ttl: 30,
-      })
-
-      vi.mocked(manager.getRemoteVersions).mockImplementation(async (forceRefresh = false) => {
-        if (forceRefresh) {
-          return ['v17.0.0', 'v16.13.0', 'v14.17.0']
-        }
-
-        if (config.isRemoteVersionsCacheValid()) {
-          const cache = config.getRemoteVersionsCache()
-          if (cache && cache.versions.length > 0) {
-            return cache.versions
-          }
-        }
-
-        return ['v17.0.0', 'v16.13.0', 'v14.17.0']
-      })
-
-      const result = await manager.getRemoteVersions()
-
-      expect(result).toEqual(['v16.13.0', 'v14.17.0', 'v12.22.0'])
-      expect(config.isRemoteVersionsCacheValid).toHaveBeenCalled()
-      expect(config.getRemoteVersionsCache).toHaveBeenCalled()
-    })
-  })
-
-  describe('installVersion', () => {
-    it('should install a version', async () => {
-      await manager.installVersion('v14.17.0')
-
-      expect(manager.installVersion).toHaveBeenCalledWith('v14.17.0')
-    })
-  })
-
-  describe('useVersion', () => {
-    it('should use a version', async () => {
-      vi.mocked(manager.useVersion).mockResolvedValue('Success')
-
-      const result = await manager.useVersion('v14.17.0')
-
-      expect(result).toBe('Success')
-      expect(manager.useVersion).toHaveBeenCalledWith('v14.17.0')
-    })
-  })
-
-  describe('uninstallVersion', () => {
-    it('should uninstall a version', () => {
-      vi.mocked(manager.uninstallVersion).mockImplementation(() => {})
-
-      manager.uninstallVersion('v14.17.0')
-
-      expect(manager.uninstallVersion).toHaveBeenCalledWith('v14.17.0')
-    })
+    expect(latestLts).toBe('v20.15.1')
   })
 })
