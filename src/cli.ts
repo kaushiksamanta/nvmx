@@ -15,6 +15,7 @@ import {
   readVersionFile,
   normalizeVersion,
   ensureDirectories,
+  VERSIONS_DIR,
 } from './utils'
 import {
   getMirrorUrl,
@@ -38,6 +39,10 @@ import {
 import { checkForUpdates, updateNvmx, notifyUpdates } from './update'
 import { ConfigKey } from './types'
 import { version as packageVersion } from '../package.json'
+
+const shellEscape = (value: string): string => {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
 
 // Initialize the program
 const program = new Command()
@@ -77,10 +82,19 @@ program
               versionOrAlias = ltsVersion
             } else {
               const versions = await getRemoteVersions()
+              if (versions.length === 0) {
+                console.error('No Node.js versions are available from the configured remote mirror')
+                process.exit(1)
+              }
               versionOrAlias = versions[0]
             }
           }
         }
+      }
+
+      if (!versionOrAlias) {
+        console.error('No Node.js version could be resolved for installation')
+        process.exit(1)
       }
 
       // Handle 'lts' alias specially
@@ -132,10 +146,19 @@ program
       }
 
       // Resolve alias to actual version if it's an alias
-      const resolvedVersion = resolveVersionOrAlias(versionOrAlias)
+      let resolvedVersion = resolveVersionOrAlias(versionOrAlias)
 
-      // This command is handled by the shell script in bin/nvmx
-      // Here we just validate the version
+      if (resolvedVersion.toLowerCase() === 'lts') {
+        const ltsVersion = await getLatestLTSVersion()
+        if (!ltsVersion) {
+          console.error('Failed to resolve latest LTS version')
+          process.exit(1)
+        }
+        resolvedVersion = ltsVersion
+      }
+
+      // `nvmx use` output is evaluated by the shell integration,
+      // so this command prints shell statements after validation.
       const normalizedVersion = normalizeVersion(resolvedVersion)
       if (!isVersionInstalled(normalizedVersion)) {
         console.error(
@@ -144,7 +167,9 @@ program
         process.exit(1)
       }
 
-      console.log(`To use Node.js ${normalizedVersion}, run: eval "$(nvmx use ${versionOrAlias})"`)
+      const versionDir = `${VERSIONS_DIR}/${normalizedVersion}`
+      console.log(`export PATH=${shellEscape(`${versionDir}/bin`)}:"$PATH"`)
+      console.log(`echo ${shellEscape(`Now using Node.js ${normalizedVersion}`)}`)
     } catch (error) {
       console.error('Error:', error)
       process.exit(1)
@@ -311,8 +336,8 @@ configCommand
           console.log(`Mirror URL set to: ${value}`)
           break
         case 'proxy':
-          setProxyUrl(value === 'none' ? undefined : value)
-          console.log(`Proxy URL set to: ${value === 'none' ? 'Not set' : value}`)
+          setProxyUrl(value === 'none' || value === '' ? undefined : value)
+          console.log(`Proxy URL set to: ${value === 'none' || value === '' ? 'Not set' : value}`)
           break
         case 'default':
           setDefaultVersion(value)
@@ -434,7 +459,7 @@ program
   .description('Check if a new version of nvmx is available')
   .action(async () => {
     try {
-      const { hasUpdate, latestVersion } = await checkForUpdates()
+      const { hasUpdate, latestVersion } = await checkForUpdates({ force: true, quiet: false })
 
       if (hasUpdate) {
         console.log(`A new version of nvmx is available: ${latestVersion}`)
@@ -475,21 +500,36 @@ completionCommand
   })
 
 // Parse command line arguments
-program.parse(process.argv)
+const shouldNotifyUpdates = process.env.NVMX_DISABLE_UPDATE_CHECK !== '1'
+const topLevelCommand = process.argv[2]
+const notifyEligibleCommands = new Set([
+  'install',
+  'list',
+  'ls',
+  'ls-remote',
+  'current',
+  'uninstall',
+  'remove',
+])
 
-// If no arguments provided, show help
-if (process.argv.length === 2) {
-  program.help()
+const main = async (): Promise<void> => {
+  await program.parseAsync(process.argv)
+
+  // If no arguments provided, show help
+  if (process.argv.length === 2) {
+    program.help()
+  }
+
+  if (
+    shouldNotifyUpdates &&
+    typeof topLevelCommand === 'string' &&
+    notifyEligibleCommands.has(topLevelCommand)
+  ) {
+    await notifyUpdates()
+  }
 }
 
-// Check for updates in the background (don't await)
-// This will notify the user if a new version is available
-// but won't block the execution of the command
-if (
-  process.argv.length > 2 &&
-  !['update', 'check-update', 'completion'].includes(process.argv[2])
-) {
-  notifyUpdates().catch(() => {
-    // Silently fail - we don't want to interrupt normal operation
-  })
-}
+main().catch(error => {
+  console.error('Error:', error)
+  process.exit(1)
+})

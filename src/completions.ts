@@ -16,7 +16,7 @@ _nvmx_completions() {
   
   # Main commands
   if [[ \${COMP_CWORD} -eq 1 ]]; then
-    opts="install use list ls ls-remote current uninstall remove config shell alias cache"
+    opts="install use list ls ls-remote current uninstall remove config shell alias cache completion update check-update"
     COMPREPLY=( $(compgen -W "\${opts}" -- \${cur}) )
     return 0
   fi
@@ -35,6 +35,11 @@ _nvmx_completions() {
       ;;
     "cache")
       opts="set-ttl clear-remote"
+      COMPREPLY=( $(compgen -W "\${opts}" -- \${cur}) )
+      return 0
+      ;;
+    "completion")
+      opts="bash zsh fish"
       COMPREPLY=( $(compgen -W "\${opts}" -- \${cur}) )
       return 0
       ;;
@@ -103,6 +108,9 @@ _nvmx() {
     'shell:Output shell integration code'
     'alias:Manage Node.js version aliases'
     'cache:Manage nvmx cache'
+    'completion:Generate shell completion scripts'
+    'update:Update nvmx to the latest version'
+    'check-update:Check if a new version of nvmx is available'
   )
 
   _arguments -C \\
@@ -186,6 +194,14 @@ _nvmx() {
           )
           _describe -t subcommands 'cache subcommands' subcommands && ret=0
           ;;
+        completion)
+          subcommands=(
+            'bash:Generate Bash completion script'
+            'zsh:Generate Zsh completion script'
+            'fish:Generate Fish completion script'
+          )
+          _describe -t subcommands 'completion subcommands' subcommands && ret=0
+          ;;
         use|uninstall|remove)
           # Complete with installed versions and aliases
           versions=(\$(nvmx list | grep -v "No versions" | sed 's/^[* ] //'))
@@ -261,6 +277,9 @@ complete -f -c nvmx -n '__nvmx_needs_command' -a config -d 'Manage nvmx configur
 complete -f -c nvmx -n '__nvmx_needs_command' -a shell -d 'Output shell integration code'
 complete -f -c nvmx -n '__nvmx_needs_command' -a alias -d 'Manage Node.js version aliases'
 complete -f -c nvmx -n '__nvmx_needs_command' -a cache -d 'Manage nvmx cache'
+complete -f -c nvmx -n '__nvmx_needs_command' -a completion -d 'Generate shell completion scripts'
+complete -f -c nvmx -n '__nvmx_needs_command' -a update -d 'Update nvmx to the latest version'
+complete -f -c nvmx -n '__nvmx_needs_command' -a check-update -d 'Check if a new version of nvmx is available'
 
 # Alias subcommands
 complete -f -c nvmx -n '__nvmx_using_command alias' -a list -d 'List all aliases'
@@ -276,6 +295,9 @@ complete -f -c nvmx -n '__nvmx_using_command config' -a set -d 'Set a configurat
 # Cache subcommands
 complete -f -c nvmx -n '__nvmx_using_command cache' -a set-ttl -d 'Set the time-to-live for remote versions cache in minutes'
 complete -f -c nvmx -n '__nvmx_using_command cache' -a clear-remote -d 'Clear the remote versions cache'
+
+# Completion subcommands
+complete -f -c nvmx -n '__nvmx_using_command completion' -a 'bash zsh fish' -d 'Shell type'
 
 # Config keys
 complete -f -c nvmx -n '__nvmx_using_subcommand config get' -a 'mirror proxy default' -d 'Configuration key'

@@ -11,6 +11,7 @@ export const RemoteVersionsCacheSchema = Type.Object({
   versions: Type.Array(Type.String()),
   timestamp: Type.Number({ description: 'Cache timestamp in milliseconds' }),
   ttl: Type.Number({ description: 'Cache time-to-live in minutes' }),
+  latestLts: Type.Optional(Type.String({ description: 'Latest cached LTS version' })),
 })
 
 export type CacheConfig = Static<typeof CacheConfigSchema>

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -e
 
 # NVMX Installer
@@ -7,11 +7,16 @@ set -e
 
 { # This ensures the entire script is downloaded
 
-NVMX_VERSION="0.1.0"
+NVMX_VERSION="${NVMX_VERSION:-0.1.0}"
 NVMX_HOME="${NVMX_HOME:-$HOME/.nvmx}"
 NVMX_SOURCE="https://github.com/kaushiksamanta/nvmx"
 NVMX_INSTALL_DIR="$NVMX_HOME/nvmx"
 NVMX_REPO="kaushiksamanta/nvmx"
+IS_UPDATE=0
+
+if [ "${1:-}" = "--update" ]; then
+  IS_UPDATE=1
+fi
 
 # Detect profile file
 detect_profile() {
@@ -80,43 +85,61 @@ fi
 
 echo "Extracting..."
 tar -xzf "$TEMP_DIR/nvmx.tar.gz" -C "$TEMP_DIR"
+
+if [ -d "$NVMX_INSTALL_DIR" ]; then
+  rm -rf "$NVMX_INSTALL_DIR"
+fi
+
 mv "$TEMP_DIR/nvmx-${NVMX_VERSION}" "$NVMX_INSTALL_DIR"
 
 # Install dependencies and build
 echo "Installing dependencies..."
 cd "$NVMX_INSTALL_DIR"
-npm install --production
+if [ -f "package-lock.json" ]; then
+  npm ci --ignore-scripts
+else
+  npm install --ignore-scripts
+fi
 
 echo "Building nvmx..."
 npm run build
+
+echo "Pruning development dependencies..."
+npm prune --omit=dev --ignore-scripts
 
 # Create symlink to bin directory
 echo "Creating symlinks..."
 ln -sf "$NVMX_INSTALL_DIR/bin/nvmx" "$NVMX_HOME/bin/nvmx"
 
 # Add to PATH and shell integration
-PROFILE=$(detect_profile)
-if [ -n "$PROFILE" ]; then
-  echo "Adding nvmx to $PROFILE..."
-  
-  # Check if already in PATH
-  if ! grep -q "export PATH=\"\$HOME/.nvmx/bin:\$PATH\"" "$PROFILE"; then
-    echo "" >> "$PROFILE"
-    echo "# nvmx" >> "$PROFILE"
-    echo "export PATH=\"\$HOME/.nvmx/bin:\$PATH\"" >> "$PROFILE"
+if [ "$IS_UPDATE" -eq 0 ]; then
+  PROFILE=$(detect_profile)
+  if [ -n "$PROFILE" ]; then
+    echo "Adding nvmx to $PROFILE..."
+    
+    # Check if already in PATH
+    if ! grep -q "export PATH=\"\$HOME/.nvmx/bin:\$PATH\"" "$PROFILE"; then
+      echo "" >> "$PROFILE"
+      echo "# nvmx" >> "$PROFILE"
+      echo "export PATH=\"\$HOME/.nvmx/bin:\$PATH\"" >> "$PROFILE"
+    fi
+    
+    # Check if shell integration is already added
+    if ! grep -q "eval \"\$(nvmx shell)\"" "$PROFILE"; then
+      echo "eval \"\$(nvmx shell)\"" >> "$PROFILE"
+    fi
+    
+    echo "nvmx has been added to your PATH and shell integration has been set up."
+    echo "Please restart your terminal or run 'source $PROFILE' to start using nvmx."
   fi
-  
-  # Check if shell integration is already added
-  if ! grep -q "eval \"\$(nvmx shell)\"" "$PROFILE"; then
-    echo "eval \"\$(nvmx shell)\"" >> "$PROFILE"
-  fi
-  
-  echo "nvmx has been added to your PATH and shell integration has been set up."
-  echo "Please restart your terminal or run 'source $PROFILE' to start using nvmx."
 fi
 
 echo ""
-echo "nvmx v${NVMX_VERSION} has been installed successfully!"
+if [ "$IS_UPDATE" -eq 1 ]; then
+  echo "nvmx has been updated to v${NVMX_VERSION}!"
+else
+  echo "nvmx v${NVMX_VERSION} has been installed successfully!"
+fi
 echo ""
 echo "To get started, run:"
 echo "  nvmx install lts"

@@ -17,7 +17,7 @@ nvmx/
 │   └── types/        # TypeBox schemas & TypeScript types
 ├── scripts/
 │   ├── install.sh    # Installation script
-│   └── use.sh        # Version switching helper
+│   └── use.sh        # Legacy shell helper
 └── test/             # Vitest test suites
 ```
 
@@ -27,9 +27,9 @@ nvmx/
 
 The tricky part of any version manager is modifying the shell's PATH. Since child processes can't modify parent environment variables, nvmx uses a shell wrapper approach:
 
-1. `bin/nvmx` is a POSIX shell script that sources into your shell
-2. For `use` and `shell` commands, it modifies PATH directly
-3. Other commands delegate to the compiled Node.js CLI
+1. `nvmx shell` prints a shell function that is evaluated in your current shell.
+2. That function intercepts `nvmx use ...`, evaluates the emitted `export PATH=...` output, and leaves other commands untouched.
+3. The Node.js CLI validates versions and emits shell-safe output for `use`.
 
 ### Storage Layout
 
@@ -38,8 +38,9 @@ The tricky part of any version manager is modifying the shell's PATH. Since chil
 ├── versions/         # Installed Node.js versions
 │   ├── v18.19.0/
 │   └── v20.10.0/
-├── cache/            # Downloaded tarballs
-└── config.json       # User configuration
+├── cache/            # Temporary download/extraction artifacts
+├── config.json       # User configuration (includes remote version cache metadata)
+└── update-cache.json # Cached nvmx release check metadata
 ```
 
 ## Type System

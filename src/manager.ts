@@ -22,6 +22,30 @@ import {
 } from './config'
 import { Path, Url, InstalledVersions, RemoteVersions, NodeRelease } from './types'
 
+const NETWORK_TIMEOUT_MS = 15000
+
+const createRequestConfig = (): {
+  timeout: number
+  proxy?: { protocol: string; host: string; port: number }
+} => {
+  const proxyUrl = getProxyUrl()
+  const config: {
+    timeout: number
+    proxy?: { protocol: string; host: string; port: number }
+  } = { timeout: NETWORK_TIMEOUT_MS }
+
+  if (proxyUrl) {
+    const proxyUrlObj = new URL(proxyUrl)
+    config.proxy = {
+      protocol: proxyUrlObj.protocol.replace(':', ''),
+      host: proxyUrlObj.hostname,
+      port: parseInt(proxyUrlObj.port, 10) || (proxyUrl.startsWith('https') ? 443 : 80),
+    }
+  }
+
+  return config
+}
+
 /**
  * Check if a specific Node.js version is installed
  */
@@ -44,7 +68,8 @@ export const getInstalledVersions = (): InstalledVersions => {
         const versionDir = path.join(VERSIONS_DIR, dir)
         return (
           fs.statSync(versionDir).isDirectory() &&
-          fs.existsSync(path.join(versionDir, 'bin', 'node'))
+          fs.existsSync(path.join(versionDir, 'bin', 'node')) &&
+          semver.valid(dir) !== null
         )
       })
       .sort((a, b) => {
@@ -73,29 +98,25 @@ export const getRemoteVersions = async (forceRefresh = false): Promise<RemoteVer
 
     // If no valid cache or force refresh, fetch from remote
     const mirrorUrl = getMirrorUrl()
-    const proxyUrl = getProxyUrl()
-
-    // Create request config with proxy if configured
-    const config: { proxy?: { protocol: string; host: string; port: number } } = {}
-    if (proxyUrl) {
-      const proxyUrlObj = new URL(proxyUrl)
-      config.proxy = {
-        protocol: proxyUrlObj.protocol.replace(':', ''),
-        host: proxyUrlObj.hostname,
-        port: parseInt(proxyUrlObj.port, 10) || (proxyUrl.startsWith('https') ? 443 : 80),
-      }
-    }
+    const config = createRequestConfig()
 
     console.log('Fetching available Node.js versions from remote server...')
     const response = await axios.get(`${mirrorUrl}/index.json`, config)
 
-    const versions = response.data
+    const releases = response.data as NodeRelease[]
+    const versions = releases
       .map((release: NodeRelease) => release.version)
       .filter((version: string) => semver.valid(version))
       .sort((a: string, b: string) => semver.compare(b, a)) // Sort in descending order
+    const latestLts = releases.find(
+      (release: NodeRelease) => release.lts && typeof release.lts === 'string',
+    )?.version
 
     // Cache the results
-    setRemoteVersionsCache(versions)
+    setRemoteVersionsCache(
+      versions,
+      latestLts ? { mode: 'set', value: latestLts } : { mode: 'clear' },
+    )
 
     return versions as RemoteVersions
   } catch (error) {
@@ -116,15 +137,41 @@ export const getRemoteVersions = async (forceRefresh = false): Promise<RemoteVer
  */
 export const getLatestLTSVersion = async (): Promise<string | null> => {
   try {
-    const mirrorUrl = getMirrorUrl()
-    const response = await axios.get(`${mirrorUrl}/index.json`)
+    const cachedVersions = getRemoteVersionsCache()
+    if (
+      cachedVersions &&
+      cachedVersions.latestLts &&
+      cachedVersions.versions.length > 0 &&
+      isRemoteVersionsCacheValid()
+    ) {
+      return cachedVersions.latestLts
+    }
 
-    const ltsRelease = response.data.find(
+    const mirrorUrl = getMirrorUrl()
+    const config = createRequestConfig()
+    const response = await axios.get(`${mirrorUrl}/index.json`, config)
+    const releases = response.data as NodeRelease[]
+
+    const versions = releases
+      .map((release: NodeRelease) => release.version)
+      .filter((version: string) => semver.valid(version))
+      .sort((a: string, b: string) => semver.compare(b, a))
+
+    const ltsRelease = releases.find(
       (release: NodeRelease) => release.lts && typeof release.lts === 'string',
     )
 
+    setRemoteVersionsCache(
+      versions,
+      ltsRelease?.version ? { mode: 'set', value: ltsRelease.version } : { mode: 'clear' },
+    )
     return ltsRelease ? ltsRelease.version : null
   } catch (error) {
+    const cache = getRemoteVersionsCache()
+    if (cache?.latestLts) {
+      return cache.latestLts
+    }
+
     console.error('Error fetching LTS version:', error)
     return null
   }
@@ -151,30 +198,43 @@ export const installVersion = async (version: string): Promise<void> => {
   const tarballName = `node-v${versionNumber}-${platform}-${arch}.tar.gz`
   const downloadUrl = `${mirrorUrl}/v${versionNumber}/${tarballName}` as Url
   const tarballPath = path.join(CACHE_DIR, tarballName) as Path
+  const versionDir = path.join(VERSIONS_DIR, normalizedVersion)
+  const extractDir = path.join(CACHE_DIR, `node-v${versionNumber}-${platform}-${arch}`)
 
   try {
     console.log(`Downloading Node.js ${normalizedVersion} for ${platform}-${arch}...`)
-    await downloadFile(downloadUrl, tarballPath)
+    await downloadFile(downloadUrl, tarballPath, createRequestConfig())
 
-    const versionDir = path.join(VERSIONS_DIR, normalizedVersion)
-    if (!fs.existsSync(versionDir)) {
-      fs.mkdirSync(versionDir, { recursive: true })
+    if (fs.existsSync(versionDir)) {
+      fs.rmSync(versionDir, { recursive: true, force: true })
     }
+    fs.mkdirSync(versionDir, { recursive: true })
 
     console.log(`Extracting Node.js ${normalizedVersion}...`)
-    const extractDir = path.join(CACHE_DIR, `node-v${versionNumber}-${platform}-${arch}`)
     await extractTarball(tarballPath, CACHE_DIR)
 
     // Copy files from extracted directory to version directory
     fs.cpSync(extractDir, versionDir, { recursive: true })
-
-    // Clean up
-    fs.rmSync(extractDir, { recursive: true, force: true })
+    if (!fs.existsSync(path.join(versionDir, 'bin', 'node'))) {
+      throw new Error(`Invalid Node.js archive for ${normalizedVersion}: bin/node is missing`)
+    }
 
     console.log(`Node.js ${normalizedVersion} has been installed successfully`)
   } catch (error) {
+    if (fs.existsSync(versionDir)) {
+      fs.rmSync(versionDir, { recursive: true, force: true })
+    }
+
     console.error(`Error installing Node.js ${normalizedVersion}:`, error)
     throw new Error(`Failed to install Node.js ${normalizedVersion}: ${error}`)
+  } finally {
+    if (fs.existsSync(extractDir)) {
+      fs.rmSync(extractDir, { recursive: true, force: true })
+    }
+
+    if (fs.existsSync(tarballPath)) {
+      fs.rmSync(tarballPath, { force: true })
+    }
   }
 }
 

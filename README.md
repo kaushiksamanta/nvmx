@@ -13,22 +13,26 @@ Then add to your shell config (`.bashrc`, `.zshrc`, etc.):
 ```bash
 export NVMX_HOME="$HOME/.nvmx"
 export PATH="$NVMX_HOME/bin:$PATH"
-source "$NVMX_HOME/bin/nvmx"
+eval "$(nvmx shell)"
 ```
+
+The installer attempts to add the `PATH` and `eval "$(nvmx shell)"` lines automatically. Add them manually only if needed.
 
 Restart your terminal and you're good to go.
 
 ## Usage
 
 ```bash
+# Use full semver versions (x.y.z) or "lts"
+
 # Install a version
-nvmx install 20
+nvmx install 20.10.0
 nvmx install 18.19.0
 nvmx install lts
 
 # Switch versions
-nvmx use 20
-nvmx use 18
+nvmx use 20.10.0
+nvmx use 18.19.0
 
 # See what you have
 nvmx list
@@ -38,7 +42,7 @@ nvmx current
 nvmx ls-remote
 
 # Remove a version
-nvmx uninstall 16
+nvmx uninstall 16.20.2
 ```
 
 ## Project version files
@@ -49,15 +53,17 @@ Drop a `.nvmxrc` or `.node-version` file in your project:
 20.10.0
 ```
 
-Then just run `nvmx install` or `nvmx use` without arguments.
+Then run `nvmx install` or `nvmx use` without arguments.
 
 ## Aliases
 
 ```bash
-nvmx alias set default 20
+nvmx alias set default 20.10.0
 nvmx alias set work 18.19.0
 nvmx use work
 ```
+
+Alias targets must already be installed.
 
 ## Configuration
 

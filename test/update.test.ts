@@ -1,117 +1,81 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import * as update from '../src/update'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import axios from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock the entire update module
-vi.mock('../src/update', () => ({
-  checkForUpdates: vi.fn(),
-  updateNvmx: vi.fn(),
-  notifyUpdates: vi.fn(),
-  // Export the actual constants for testing
-  CURRENT_VERSION: '0.1.0',
-}))
-
-// Mock axios
 vi.mock('axios')
 
-// Mock fs
-vi.mock('fs')
+let tempHome: string
 
-// Mock child_process
-vi.mock('child_process')
+beforeEach(() => {
+  tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-update-test-'))
+  process.env.NVMX_HOME = tempHome
+  vi.resetModules()
+  vi.clearAllMocks()
+})
 
-// Mock util
-vi.mock('util')
-
-// Mock console.log and console.error
-vi.spyOn(console, 'log').mockImplementation(() => {})
-vi.spyOn(console, 'error').mockImplementation(() => {})
+afterEach(() => {
+  fs.rmSync(tempHome, { recursive: true, force: true })
+  delete process.env.NVMX_HOME
+})
 
 describe('update', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+  it('uses cached result when cache is fresh', async () => {
+    const cachePath = path.join(tempHome, 'update-cache.json')
+    fs.mkdirSync(tempHome, { recursive: true })
+    fs.writeFileSync(
+      cachePath,
+      JSON.stringify({ latestVersion: 'v9.9.9', checkedAt: Date.now() }, null, 2),
+    )
+
+    const update = await import('../src/update')
+    const result = await update.checkForUpdates()
+
+    expect(result.latestVersion).toBe('v9.9.9')
+    expect(result.hasUpdate).toBe(true)
+    expect(axios.get).not.toHaveBeenCalled()
   })
 
-  describe('checkForUpdates', () => {
-    it('should check if a new version is available', async () => {
-      vi.mocked(update.checkForUpdates).mockResolvedValue({
-        hasUpdate: true,
-        latestVersion: 'v0.2.0',
-      })
+  it('fetches latest release and writes cache when forced', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { tag_name: 'v0.2.0' },
+    } as never)
 
-      const result = await update.checkForUpdates()
+    const update = await import('../src/update')
+    const result = await update.checkForUpdates({ force: true })
+    const cachePath = path.join(tempHome, 'update-cache.json')
+    const savedCache = JSON.parse(fs.readFileSync(cachePath, 'utf8'))
 
-      expect(result).toEqual({
-        hasUpdate: true,
-        latestVersion: 'v0.2.0',
-      })
-    })
-
-    it('should return false if current version is the latest', async () => {
-      vi.mocked(update.checkForUpdates).mockResolvedValue({
-        hasUpdate: false,
-        latestVersion: 'v0.1.0',
-      })
-
-      const result = await update.checkForUpdates()
-
-      expect(result).toEqual({
-        hasUpdate: false,
-        latestVersion: 'v0.1.0',
-      })
-    })
+    expect(result.latestVersion).toBe('v0.2.0')
+    expect(savedCache.latestVersion).toBe('v0.2.0')
+    expect(axios.get).toHaveBeenCalledWith(
+      'https://api.github.com/repos/kaushiksamanta/nvmx/releases/latest',
+      expect.objectContaining({ timeout: 5000 }),
+    )
   })
 
-  describe('updateNvmx', () => {
-    it('should update nvmx if a new version is available', async () => {
-      vi.mocked(update.updateNvmx).mockResolvedValue({
-        success: true,
-        message: 'nvmx has been updated to v0.2.0',
-      })
+  it('fails quietly with a fallback when update check fails', async () => {
+    vi.mocked(axios.get).mockRejectedValue(new Error('network down'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-      const result = await update.updateNvmx()
+    const update = await import('../src/update')
+    const result = await update.checkForUpdates({ force: true, quiet: false })
 
-      expect(result).toEqual({
-        success: true,
-        message: 'nvmx has been updated to v0.2.0',
-      })
-    })
-
-    it('should not update if already at the latest version', async () => {
-      vi.mocked(update.updateNvmx).mockResolvedValue({
-        success: true,
-        message: 'nvmx is already at the latest version (0.1.0)',
-      })
-
-      const result = await update.updateNvmx()
-
-      expect(result).toEqual({
-        success: true,
-        message: 'nvmx is already at the latest version (0.1.0)',
-      })
-    })
-
-    it('should handle errors during update', async () => {
-      vi.mocked(update.updateNvmx).mockResolvedValue({
-        success: false,
-        message: 'Failed to update nvmx: Network error',
-      })
-
-      const result = await update.updateNvmx()
-
-      expect(result).toEqual({
-        success: false,
-        message: 'Failed to update nvmx: Network error',
-      })
-    })
+    expect(result.hasUpdate).toBe(false)
+    expect(result.latestVersion).toBe('v0.1.0')
+    expect(errorSpy).toHaveBeenCalledWith('Unable to check for updates right now.')
   })
 
-  describe('notifyUpdates', () => {
-    it('should notify if a new version is available', async () => {
-      vi.mocked(update.notifyUpdates).mockResolvedValue(undefined)
+  it('notifies when an update is available', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { tag_name: 'v0.2.0' },
+    } as never)
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-      await update.notifyUpdates()
+    const update = await import('../src/update')
+    await update.notifyUpdates()
 
-      expect(update.notifyUpdates).toHaveBeenCalled()
-    })
+    expect(logSpy).toHaveBeenCalledWith('\nA new version of nvmx is available: v0.2.0')
   })
 })
