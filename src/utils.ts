@@ -8,6 +8,7 @@ import { execFile as execFileCallback } from 'child_process'
 import { Version, Arch, Platform, Path, Url } from './types'
 
 const execFile = promisify(execFileCallback)
+const VERSION_INPUT_PATTERN = /^v?\d+(?:\.\d+){0,2}$/
 
 // Default paths
 export const NVMX_HOME = process.env.NVMX_HOME || path.join(os.homedir(), '.nvmx')
@@ -51,7 +52,17 @@ export const getPlatform = (): Platform => {
 
 // Normalize version string (add 'v' prefix if missing)
 export const normalizeVersion = (version: string): Version => {
-  return version.startsWith('v') ? (version as Version) : (`v${version}` as Version)
+  const normalizedInput = version.trim()
+
+  if (!VERSION_INPUT_PATTERN.test(normalizedInput)) {
+    throw new Error(
+      `Invalid version format: ${version}. Use a numeric Node.js version like 20.10.0 or v20.10.0.`,
+    )
+  }
+
+  return normalizedInput.startsWith('v')
+    ? (normalizedInput as Version)
+    : (`v${normalizedInput}` as Version)
 }
 
 type DownloadOptions = {
@@ -74,17 +85,44 @@ export const downloadFile = async (
   })
 
   const writer = fs.createWriteStream(destination)
+  const responseStream = response.data as NodeJS.ReadableStream
 
   return new Promise((resolve, reject) => {
-    response.data.pipe(writer)
+    let settled = false
 
-    writer.on('finish', resolve)
-    writer.on('error', error => {
+    const fail = (error: unknown): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+
+      responseStream.off('error', fail)
+      writer.off('finish', finish)
+      writer.destroy()
+
       if (fs.existsSync(destination)) {
         fs.rmSync(destination, { force: true })
       }
-      reject(error)
-    })
+
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+
+    const finish = (): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+
+      responseStream.off('error', fail)
+      writer.off('error', fail)
+      writer.off('finish', finish)
+      resolve()
+    }
+
+    responseStream.on('error', fail)
+    writer.on('error', fail)
+    writer.on('finish', finish)
+    responseStream.pipe(writer)
   })
 }
 
@@ -110,7 +148,7 @@ export const getCurrentVersion = async (): Promise<Version | null> => {
 export const findVersionFile = (startDir: Path = process.cwd() as Path): Path | null => {
   let currentDir = startDir
 
-  while (currentDir !== path.parse(currentDir).root) {
+  while (true) {
     const nvmxrcPath = path.join(currentDir, '.nvmxrc')
     const nodeVersionPath = path.join(currentDir, '.node-version')
 
@@ -122,7 +160,11 @@ export const findVersionFile = (startDir: Path = process.cwd() as Path): Path | 
       return nodeVersionPath as Path
     }
 
-    currentDir = path.dirname(currentDir)
+    const parentDir = path.dirname(currentDir)
+    if (parentDir === currentDir) {
+      break
+    }
+    currentDir = parentDir
   }
 
   return null

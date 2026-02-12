@@ -33,16 +33,13 @@ const ConfigValidationSchema = Type.Object({
       versions: Type.Array(Type.String()),
       timestamp: Type.Number(),
       ttl: Type.Number(),
+      latestLts: Type.Optional(Type.String()),
     }),
   ),
 })
 
 const isObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-const stripUndefined = <T>(value: T): T => {
-  return JSON.parse(JSON.stringify(value)) as T
 }
 
 const isValidUrl = (value: string): boolean => {
@@ -122,7 +119,14 @@ export const loadConfig = (): NvmxConfig => {
 export const saveConfig = (config: Partial<NvmxConfig>): void => {
   try {
     const currentConfig = loadConfig()
-    const newConfig = stripUndefined(mergeConfig(currentConfig, config))
+    const newConfig = mergeConfig(currentConfig, config)
+
+    // Explicitly remove keys when callers pass `undefined`.
+    Object.entries(config).forEach(([key, value]) => {
+      if (value === undefined) {
+        delete (newConfig as Record<string, unknown>)[key]
+      }
+    })
 
     if (!isValidConfig(newConfig)) {
       throw new Error('Refusing to write invalid configuration')
@@ -237,7 +241,7 @@ export const resolveVersionOrAlias = (versionOrAlias: string): string => {
  * Get the remote versions cache
  */
 export const getRemoteVersionsCache = ():
-  | { versions: string[]; timestamp: number; ttl: number }
+  | { versions: string[]; timestamp: number; ttl: number; latestLts?: string }
   | undefined => {
   return loadConfig().remoteVersionsCache
 }
@@ -245,12 +249,15 @@ export const getRemoteVersionsCache = ():
 /**
  * Set the remote versions cache
  */
-export const setRemoteVersionsCache = (versions: string[]): void => {
+export const setRemoteVersionsCache = (versions: string[], latestLts?: string): void => {
   const existingCache = getRemoteVersionsCache()
-  const cache = {
+  const cache: { versions: string[]; timestamp: number; ttl: number; latestLts?: string } = {
     versions,
     timestamp: Date.now(),
     ttl: existingCache?.ttl || DEFAULT_REMOTE_VERSIONS_CACHE_TTL,
+  }
+  if (latestLts) {
+    cache.latestLts = latestLts
   }
   saveConfig({ remoteVersionsCache: cache })
 }

@@ -40,6 +40,10 @@ import { checkForUpdates, updateNvmx, notifyUpdates } from './update'
 import { ConfigKey } from './types'
 import { version as packageVersion } from '../package.json'
 
+const shellEscape = (value: string): string => {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
 // Initialize the program
 const program = new Command()
 
@@ -78,10 +82,19 @@ program
               versionOrAlias = ltsVersion
             } else {
               const versions = await getRemoteVersions()
+              if (versions.length === 0) {
+                console.error('No Node.js versions are available from the configured remote mirror')
+                process.exit(1)
+              }
               versionOrAlias = versions[0]
             }
           }
         }
+      }
+
+      if (!versionOrAlias) {
+        console.error('No Node.js version could be resolved for installation')
+        process.exit(1)
       }
 
       // Handle 'lts' alias specially
@@ -155,8 +168,8 @@ program
       }
 
       const versionDir = `${VERSIONS_DIR}/${normalizedVersion}`
-      console.log(`export PATH="${versionDir}/bin:$PATH"`)
-      console.log(`echo "Now using Node.js ${normalizedVersion}"`)
+      console.log(`export PATH=${shellEscape(`${versionDir}/bin`)}:"$PATH"`)
+      console.log(`echo ${shellEscape(`Now using Node.js ${normalizedVersion}`)}`)
     } catch (error) {
       console.error('Error:', error)
       process.exit(1)
@@ -487,24 +500,38 @@ completionCommand
   })
 
 // Parse command line arguments
-program.parse(process.argv)
-
-// If no arguments provided, show help
-if (process.argv.length === 2) {
-  program.help()
-}
-
-// Check for updates in the background (don't await)
-// This will notify the user if a new version is available
-// but won't block the execution of the command
 const shouldNotifyUpdates = process.env.NVMX_DISABLE_UPDATE_CHECK !== '1'
+const topLevelCommand = process.argv[2]
+const notifyEligibleCommands = new Set([
+  'install',
+  'list',
+  'ls',
+  'ls-remote',
+  'current',
+  'uninstall',
+  'remove',
+])
 
-if (
-  shouldNotifyUpdates &&
-  process.argv.length > 2 &&
-  !['update', 'check-update', 'completion', 'use'].includes(process.argv[2])
-) {
-  notifyUpdates().catch(() => {
-    // Silently fail - we don't want to interrupt normal operation
-  })
+const main = async (): Promise<void> => {
+  await program.parseAsync(process.argv)
+
+  // If no arguments provided, show help
+  if (process.argv.length === 2) {
+    program.help()
+  }
+
+  if (
+    shouldNotifyUpdates &&
+    typeof topLevelCommand === 'string' &&
+    notifyEligibleCommands.has(topLevelCommand)
+  ) {
+    notifyUpdates().catch(() => {
+      // Silently fail - we don't want to interrupt normal operation
+    })
+  }
 }
+
+main().catch(error => {
+  console.error('Error:', error)
+  process.exit(1)
+})

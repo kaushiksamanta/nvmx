@@ -60,7 +60,7 @@ describe('cli', () => {
     runCli(['config', 'set', 'default', version])
     const output = runCli(['use'])
 
-    expect(output).toContain(`export PATH="${tempHome}/versions/${version}/bin:$PATH"`)
+    expect(output).toContain(`export PATH='${tempHome}/versions/${version}/bin':"$PATH"`)
     expect(output).toContain(`Now using Node.js ${version}`)
   })
 })
