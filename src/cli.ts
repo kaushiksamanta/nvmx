@@ -525,9 +525,7 @@ const main = async (): Promise<void> => {
     typeof topLevelCommand === 'string' &&
     notifyEligibleCommands.has(topLevelCommand)
   ) {
-    notifyUpdates().catch(() => {
-      // Silently fail - we don't want to interrupt normal operation
-    })
+    await notifyUpdates()
   }
 }
 

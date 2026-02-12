@@ -8,7 +8,7 @@ import { execFile as execFileCallback } from 'child_process'
 import { Version, Arch, Platform, Path, Url } from './types'
 
 const execFile = promisify(execFileCallback)
-const VERSION_INPUT_PATTERN = /^v?\d+(?:\.\d+){0,2}$/
+const VERSION_INPUT_PATTERN = /^v?\d+\.\d+\.\d+$/
 
 // Default paths
 export const NVMX_HOME = process.env.NVMX_HOME || path.join(os.homedir(), '.nvmx')
@@ -56,7 +56,7 @@ export const normalizeVersion = (version: string): Version => {
 
   if (!VERSION_INPUT_PATTERN.test(normalizedInput)) {
     throw new Error(
-      `Invalid version format: ${version}. Use a numeric Node.js version like 20.10.0 or v20.10.0.`,
+      `Invalid version format: ${version}. Use a full numeric Node.js version like 20.10.0 or v20.10.0.`,
     )
   }
 
@@ -89,6 +89,11 @@ export const downloadFile = async (
 
   return new Promise((resolve, reject) => {
     let settled = false
+    const cleanupDestination = (): void => {
+      if (fs.existsSync(destination)) {
+        fs.rmSync(destination, { force: true })
+      }
+    }
 
     const fail = (error: unknown): void => {
       if (settled) {
@@ -98,11 +103,9 @@ export const downloadFile = async (
 
       responseStream.off('error', fail)
       writer.off('finish', finish)
+      writer.once('close', cleanupDestination)
       writer.destroy()
-
-      if (fs.existsSync(destination)) {
-        fs.rmSync(destination, { force: true })
-      }
+      cleanupDestination()
 
       reject(error instanceof Error ? error : new Error(String(error)))
     }
@@ -116,6 +119,7 @@ export const downloadFile = async (
       responseStream.off('error', fail)
       writer.off('error', fail)
       writer.off('finish', finish)
+      writer.off('close', cleanupDestination)
       resolve()
     }
 
@@ -171,10 +175,16 @@ export const findVersionFile = (startDir: Path = process.cwd() as Path): Path | 
 }
 
 // Read version from .nvmxrc or .node-version file
-export const readVersionFile = (filePath: Path): Version | null => {
+export const readVersionFile = (filePath: Path): string | null => {
   try {
-    const version = fs.readFileSync(filePath, 'utf8').trim()
-    return version ? normalizeVersion(version) : null
+    const lines = fs
+      .readFileSync(filePath, 'utf8')
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .map(line => line.replace(/\s+#.*$/, '').trim())
+
+    const versionOrAlias = lines.find(line => line.length > 0 && !line.startsWith('#'))
+    return versionOrAlias || null
   } catch (error) {
     return null
   }

@@ -5,27 +5,33 @@ import { execFileSync } from 'child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const repoRoot = path.resolve(__dirname, '..')
+const tsNodeRegisterPath = path.join(repoRoot, 'node_modules', 'ts-node', 'register')
+const cliEntryPath = path.join(repoRoot, 'src', 'cli.ts')
+let tempProjectRoot: string
 
 let tempHome: string
 
-const runCli = (args: string[]): string => {
-  return execFileSync('node', ['-r', 'ts-node/register', 'src/cli.ts', ...args], {
-    cwd: repoRoot,
+const runCli = (args: string[], cwd = repoRoot): string => {
+  return execFileSync('node', ['-r', tsNodeRegisterPath, cliEntryPath, ...args], {
+    cwd,
     encoding: 'utf8',
     env: {
       ...process.env,
       NVMX_HOME: tempHome,
       NVMX_DISABLE_UPDATE_CHECK: '1',
+      TS_NODE_PROJECT: path.join(repoRoot, 'tsconfig.json'),
     },
   })
 }
 
 beforeEach(() => {
   tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-cli-test-'))
+  tempProjectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-cli-project-'))
 })
 
 afterEach(() => {
   fs.rmSync(tempHome, { recursive: true, force: true })
+  fs.rmSync(tempProjectRoot, { recursive: true, force: true })
 })
 
 describe('cli', () => {
@@ -61,6 +67,19 @@ describe('cli', () => {
     const output = runCli(['use'])
 
     expect(output).toContain(`export PATH='${tempHome}/versions/${version}/bin':"$PATH"`)
+    expect(output).toContain(`Now using Node.js ${version}`)
+  })
+
+  it('resolves alias from .nvmxrc without crashing normalization', () => {
+    const version = 'v18.17.1'
+    const nodePath = path.join(tempHome, 'versions', version, 'bin')
+    fs.mkdirSync(nodePath, { recursive: true })
+    fs.writeFileSync(path.join(nodePath, 'node'), '')
+    fs.writeFileSync(path.join(tempProjectRoot, '.nvmxrc'), 'stable\n')
+
+    runCli(['alias', 'set', 'stable', version])
+    const output = runCli(['use'], tempProjectRoot)
+
     expect(output).toContain(`Now using Node.js ${version}`)
   })
 })

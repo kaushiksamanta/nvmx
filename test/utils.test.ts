@@ -41,6 +41,13 @@ describe('utils', () => {
     expect(utils.normalizeVersion('v18.19.0')).toBe('v18.19.0')
   })
 
+  it('rejects partial numeric versions without patch component', async () => {
+    const utils = await import('../src/utils')
+
+    expect(() => utils.normalizeVersion('20')).toThrow('Invalid version format')
+    expect(() => utils.normalizeVersion('20.10')).toThrow('Invalid version format')
+  })
+
   it('rejects non-numeric version strings during normalization', async () => {
     const utils = await import('../src/utils')
 
@@ -68,7 +75,25 @@ describe('utils', () => {
 
     const version = utils.readVersionFile(versionPath as Path)
 
-    expect(version).toBe('v18.19.0')
+    expect(version).toBe('18.19.0')
+  })
+
+  it('preserves lts keyword in version file', async () => {
+    const utils = await import('../src/utils')
+
+    const versionPath = path.join(tempHome, '.nvmxrc')
+    fs.writeFileSync(versionPath, 'lts\n')
+
+    expect(utils.readVersionFile(versionPath as Path)).toBe('lts')
+  })
+
+  it('ignores comments and blank lines in version file', async () => {
+    const utils = await import('../src/utils')
+
+    const versionPath = path.join(tempHome, '.nvmxrc')
+    fs.writeFileSync(versionPath, '# comment\n\n 20.10.0 # inline comment\n')
+
+    expect(utils.readVersionFile(versionPath as Path)).toBe('20.10.0')
   })
 
   it('rejects download when response stream emits an error', async () => {

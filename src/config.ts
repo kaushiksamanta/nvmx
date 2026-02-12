@@ -249,15 +249,17 @@ export const getRemoteVersionsCache = ():
 /**
  * Set the remote versions cache
  */
-export const setRemoteVersionsCache = (versions: string[], latestLts?: string): void => {
+export const setRemoteVersionsCache = (versions: string[], latestLts?: string | null): void => {
   const existingCache = getRemoteVersionsCache()
+  const resolvedLatestLts =
+    latestLts === undefined ? existingCache?.latestLts : latestLts || undefined
   const cache: { versions: string[]; timestamp: number; ttl: number; latestLts?: string } = {
     versions,
     timestamp: Date.now(),
     ttl: existingCache?.ttl || DEFAULT_REMOTE_VERSIONS_CACHE_TTL,
   }
-  if (latestLts) {
-    cache.latestLts = latestLts
+  if (resolvedLatestLts) {
+    cache.latestLts = resolvedLatestLts
   }
   saveConfig({ remoteVersionsCache: cache })
 }

@@ -1,4 +1,6 @@
 import { execFileSync } from 'child_process'
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { describe, expect, it } from 'vitest'
 
@@ -19,5 +21,29 @@ describe('shell wrapper', () => {
   it('can be evaluated in bash without command errors', () => {
     const command = `eval "$(${wrapperPath} shell)"; type nvmx >/dev/null`
     execFileSync('bash', ['-lc', command], { cwd: repoRoot, stdio: 'pipe' })
+  })
+
+  it('resolves chained relative symlinks to the real install directory', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-symlink-test-'))
+    const linkOne = path.join(tempDir, 'nvmx-link-one')
+    const linkTwo = path.join(tempDir, 'nvmx-link-two')
+
+    try {
+      fs.symlinkSync(wrapperPath, linkOne)
+      fs.symlinkSync(path.basename(linkOne), linkTwo)
+
+      const output = execFileSync(linkTwo, ['--help'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NVMX_DISABLE_UPDATE_CHECK: '1',
+        },
+      })
+
+      expect(output).toContain('Usage: nvmx')
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
   })
 })

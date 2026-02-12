@@ -4,13 +4,24 @@
 set -e
 
 # Determine the directory where nvmx is installed
-if [ -L "$0" ]; then
-  # Handle symlinks
-  SCRIPT_PATH=$(readlink "$0")
-  NVMX_DIR=$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)
-else
-  NVMX_DIR=$(cd "$(dirname "$0")/.." && pwd)
-fi
+SCRIPT_PATH="$0"
+case "$SCRIPT_PATH" in
+  */*) ;;
+  *) SCRIPT_PATH=$(command -v -- "$SCRIPT_PATH" 2>/dev/null || echo "$SCRIPT_PATH") ;;
+esac
+
+while [ -L "$SCRIPT_PATH" ]; do
+  LINK_TARGET=$(readlink "$SCRIPT_PATH")
+  case "$LINK_TARGET" in
+    /*) SCRIPT_PATH="$LINK_TARGET" ;;
+    *)
+      SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd)
+      SCRIPT_PATH="$SCRIPT_DIR/$LINK_TARGET"
+      ;;
+  esac
+done
+
+NVMX_DIR=$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)
 
 # Default paths
 NVMX_HOME="${NVMX_HOME:-$HOME/.nvmx}"
