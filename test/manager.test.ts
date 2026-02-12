@@ -91,7 +91,7 @@ describe('manager', () => {
     const config = await import('../src/config')
     const manager = await import('../src/manager')
 
-    config.setRemoteVersionsCache(['v22.4.0', 'v20.15.1'], 'v20.15.1')
+    config.setRemoteVersionsCache(['v22.4.0', 'v20.15.1'], { mode: 'set', value: 'v20.15.1' })
     vi.mocked(axios.get).mockRejectedValue(new Error('network should not be called'))
 
     const latestLts = await manager.getLatestLTSVersion()

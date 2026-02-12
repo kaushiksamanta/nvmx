@@ -113,7 +113,10 @@ export const getRemoteVersions = async (forceRefresh = false): Promise<RemoteVer
     )?.version
 
     // Cache the results
-    setRemoteVersionsCache(versions, latestLts || null)
+    setRemoteVersionsCache(
+      versions,
+      latestLts ? { mode: 'set', value: latestLts } : { mode: 'clear' },
+    )
 
     return versions as RemoteVersions
   } catch (error) {
@@ -158,7 +161,10 @@ export const getLatestLTSVersion = async (): Promise<string | null> => {
       (release: NodeRelease) => release.lts && typeof release.lts === 'string',
     )
 
-    setRemoteVersionsCache(versions, ltsRelease?.version || null)
+    setRemoteVersionsCache(
+      versions,
+      ltsRelease?.version ? { mode: 'set', value: ltsRelease.version } : { mode: 'clear' },
+    )
     return ltsRelease ? ltsRelease.version : null
   } catch (error) {
     const cache = getRemoteVersionsCache()

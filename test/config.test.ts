@@ -70,7 +70,7 @@ describe('config', () => {
     const config = await loadConfigModule()
 
     config.setRemoteVersionsCacheTTL(120)
-    config.setRemoteVersionsCache(['v20.11.1'])
+    config.setRemoteVersionsCache(['v20.11.1'], { mode: 'set', value: 'v20.11.1' })
     const cache = config.getRemoteVersionsCache()
 
     expect(cache?.versions).toEqual(['v20.11.1'])
@@ -80,11 +80,22 @@ describe('config', () => {
   it('preserves latestLts when remote versions are cleared', async () => {
     const config = await loadConfigModule()
 
-    config.setRemoteVersionsCache(['v20.11.1'], 'v20.11.1')
+    config.setRemoteVersionsCache(['v20.11.1'], { mode: 'set', value: 'v20.11.1' })
     config.setRemoteVersionsCache([])
     const cache = config.getRemoteVersionsCache()
 
     expect(cache?.versions).toEqual([])
     expect(cache?.latestLts).toBe('v20.11.1')
+  })
+
+  it('can explicitly clear latestLts from cache metadata', async () => {
+    const config = await loadConfigModule()
+
+    config.setRemoteVersionsCache(['v20.11.1'], { mode: 'set', value: 'v20.11.1' })
+    config.setRemoteVersionsCache(['v20.11.1'], { mode: 'clear' })
+    const cache = config.getRemoteVersionsCache()
+
+    expect(cache?.versions).toEqual(['v20.11.1'])
+    expect(cache?.latestLts).toBeUndefined()
   })
 })

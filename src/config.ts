@@ -68,6 +68,11 @@ const isValidConfig = (value: unknown): value is NvmxConfig => {
   return true
 }
 
+type LatestLtsCacheUpdate =
+  | { mode: 'preserve' }
+  | { mode: 'clear' }
+  | { mode: 'set'; value: string }
+
 const mergeConfig = (base: NvmxConfig, overrides: Partial<NvmxConfig>): NvmxConfig => {
   return {
     ...base,
@@ -249,18 +254,22 @@ export const getRemoteVersionsCache = ():
 /**
  * Set the remote versions cache
  */
-export const setRemoteVersionsCache = (versions: string[], latestLts?: string | null): void => {
+export const setRemoteVersionsCache = (
+  versions: string[],
+  latestLtsUpdate: LatestLtsCacheUpdate = { mode: 'preserve' },
+): void => {
   const existingCache = getRemoteVersionsCache()
-  const resolvedLatestLts =
-    latestLts === undefined ? existingCache?.latestLts : latestLts || undefined
   const cache: { versions: string[]; timestamp: number; ttl: number; latestLts?: string } = {
     versions,
     timestamp: Date.now(),
     ttl: existingCache?.ttl || DEFAULT_REMOTE_VERSIONS_CACHE_TTL,
   }
-  if (resolvedLatestLts) {
-    cache.latestLts = resolvedLatestLts
+  if (latestLtsUpdate.mode === 'set') {
+    cache.latestLts = latestLtsUpdate.value
+  } else if (latestLtsUpdate.mode === 'preserve' && existingCache?.latestLts) {
+    cache.latestLts = existingCache.latestLts
   }
+
   saveConfig({ remoteVersionsCache: cache })
 }
 

@@ -23,6 +23,27 @@ describe('shell wrapper', () => {
     execFileSync('bash', ['-lc', command], { cwd: repoRoot, stdio: 'pipe' })
   })
 
+  it('parses auto-use version file like CLI parser (comments and blanks)', () => {
+    const command = `eval "$(${wrapperPath} shell)";
+tmpdir=$(mktemp -d);
+cd "$tmpdir";
+cat > .nvmxrc <<'EOF'
+# comment
+
+20.10.0 # inline comment
+EOF
+nvmx() { printf 'AUTO:%s\\n' "$2"; }
+nvmx_auto`
+
+    const output = execFileSync('bash', ['-lc', command], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+
+    expect(output).toContain('AUTO:20.10.0')
+  })
+
   it('resolves chained relative symlinks to the real install directory', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nvmx-symlink-test-'))
     const linkOne = path.join(tempDir, 'nvmx-link-one')

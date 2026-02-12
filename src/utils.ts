@@ -103,7 +103,6 @@ export const downloadFile = async (
 
       responseStream.off('error', fail)
       writer.off('finish', finish)
-      writer.once('close', cleanupDestination)
       writer.destroy()
       cleanupDestination()
 
@@ -119,7 +118,6 @@ export const downloadFile = async (
       responseStream.off('error', fail)
       writer.off('error', fail)
       writer.off('finish', finish)
-      writer.off('close', cleanupDestination)
       resolve()
     }
 

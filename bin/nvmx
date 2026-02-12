@@ -53,7 +53,17 @@ nvmx_auto() {
   fi
   
   if [ -n "$nvmx_rc" ]; then
-    version=$(tr -d '[:space:]' < "$nvmx_rc")
+    version=$(awk '
+      {
+        line=$0
+        sub(/[[:space:]]+#.*/, "", line)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+        if (line != "" && substr(line, 1, 1) != "#") {
+          print line
+          exit
+        }
+      }
+    ' "$nvmx_rc")
     if [ -n "$version" ]; then
       nvmx use "$version"
     fi
